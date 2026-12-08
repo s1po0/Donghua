@@ -40,6 +40,11 @@ var wind_strength: float = 0.35
 ## Start the automatic fly-through (scripts/cinematic.gd) as soon as the world is
 ## ready. Press C at any time to leave it and walk the island yourself.
 var cinematic_autostart: bool = true
+## Play episode 1 (the 6-shot story camera) as soon as the world is ready.
+## Takes precedence over the fly-through. Press C to take over.
+var story_autostart: bool = true
+## Episode playback speed: 8 turns the 12-minute episode into 90 seconds.
+var story_time_scale: float = 8.0
 
 # --- Determinism ---------------------------------------------------------
 var seed: int = 20240118

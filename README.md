@@ -66,6 +66,33 @@ changes).
 | **C** | automatic fly-through ⇄ manual |
 | **R** | respawn |
 
+### 🎬 Episode 1 — "Born Within the Tempest"
+
+The project now opens on **the episode itself**, built from the uploaded script
+(`docs/episode1.txt`). `scripts/story.gd` is the director: six shots, each with
+its own location, camera move and lighting, playing back to back.
+
+| # | Time | Shot | Set |
+|---|---|---|---|
+| 1 | 00:00–01:30 | The rift opens, the soul is pulled through | storm clouds + golden/violet portal |
+| 2 | 01:30–03:30 | Rebirth, pillar of golden light, the clan head | Lin palace on the summit |
+| 3 | 03:30–05:30 | Age 5: spirit stones, elixirs, secret cultivation | vault under the palace |
+| 4 | 05:30–07:30 | The Wang clan plots, assassins sharpen blades | dark rival estate |
+| 5 | 07:30–10:00 | The raid: qinggong glides, fire, the mother is wounded | estate → palace, burning |
+| 6 | 10:00–12:00 | Awakening: gold eyes, shockwave, father descends | palace courtyard, freeze-frame |
+
+Press **1–6** to jump to a shot, **P** to replay, **C** to take over and walk
+the island. The panel has the same buttons.
+
+Everything on screen is procedural: the palace's tiered roofs with upturned
+eaves, red lacquer pillars, lanterns, the spirit-stone vault, the rival estate,
+fire particles, the rift shader, the pillar-of-light shader, and the characters
+(cultivators, assassins) built from primitives in `scripts/props.gd`.
+
+**Playback speed** — `world_params.story_time_scale = 8.0` fits the 12-minute
+episode into 90 seconds. Set it to `1.0` to watch it at the scripted pace, or
+raise it to skim.
+
 ### 🎥 The fly-through
 
 The project **starts in automatic mode**: `scripts/cinematic.gd` flies a camera

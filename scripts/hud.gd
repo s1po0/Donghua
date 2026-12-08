@@ -134,12 +134,36 @@ func _build_panel() -> void:
 	vbox.add_child(HSeparator.new())
 	vbox.add_child(_make_label("WASD ڕۆیشتن · Shift خێرا · Space بازدان · F فڕین · V کامێرا · R گەڕانەوە", 13, INK_DIM))
 
+	vbox.add_child(HSeparator.new())
+	vbox.add_child(_make_label("ئەپیزۆد ١  ·  Episode 1", 16, INK))
+	var shots_row := HBoxContainer.new()
+	shots_row.add_theme_constant_override("separation", 5)
+	vbox.add_child(shots_row)
+	for i in 6:
+		var sb = Button.new()
+		sb.text = str(i + 1)
+		sb.custom_minimum_size = Vector2(40, 0)
+		sb.add_theme_font_override("font", FONT_REGULAR)
+		sb.add_theme_font_size_override("font_size", 14)
+		sb.pressed.connect(_on_story_shot.bind(i))
+		shots_row.add_child(sb)
+
+	var play_row := HBoxContainer.new()
+	play_row.add_theme_constant_override("separation", 6)
+	vbox.add_child(play_row)
+	var play_btn := Button.new()
+	play_btn.text = "▶ ئەپیزۆد  ·  Play"
+	play_btn.add_theme_font_override("font", FONT_REGULAR)
+	play_btn.add_theme_font_size_override("font_size", 14)
+	play_btn.pressed.connect(_on_story_play)
+	play_row.add_child(play_btn)
+
 	var cine := Button.new()
-	cine.text = "ئەنیمەیشنی سینەمایی  ·  Cinematic (C)"
+	cine.text = "کامێرای ئازاد  ·  Fly (C)"
 	cine.add_theme_font_override("font", FONT_REGULAR)
 	cine.add_theme_font_size_override("font_size", 14)
 	cine.pressed.connect(_on_cinematic)
-	vbox.add_child(cine)
+	play_row.add_child(cine)
 	vbox.add_child(_make_label("چاککردنەوە  ·  Regenerate", 16, INK))
 	var regen := Button.new()
 	regen.text = "دروستکردنەوەی جیهان  ·  New world"
@@ -194,6 +218,22 @@ func show_hint(text: String) -> void:
 		_hint.modulate.a = 1.0
 		_hint_tween.tween_interval(4.0)
 		_hint_tween.tween_property(_hint, "modulate:a", 0.0, 1.2)
+
+
+func _on_story_play() -> void:
+	var main := get_parent()
+	if main != null and main.has_method("set_story"):
+		toggle_panel()
+		main.set_story(true)
+
+
+func _on_story_shot(index: int) -> void:
+	var main := get_parent()
+	if main != null and main.has_method("set_story"):
+		toggle_panel()
+		main.set_story(true)
+		if main.story != null:
+			main.story.goto_shot(index)
 
 
 func _on_cinematic() -> void:

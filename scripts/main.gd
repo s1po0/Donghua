@@ -12,6 +12,10 @@ const WorldParams := preload("res://scripts/world_params.gd")
 var cinematic: Camera3D = null
 var _cinematic_on: bool = false
 
+## The episode camera (scripts/story.gd). Plays the 6 shots of episode 1.
+var story: Node3D = null
+var _story_on: bool = false
+
 
 func _ready() -> void:
 	var params: RefCounted = WorldParams.new()
@@ -48,9 +52,10 @@ func _on_world_ready() -> void:
 	player.spawn_at(best.x, best.y)
 	player.input_enabled = true
 
-	# If the project is opened with no one at the keyboard, let the island
-	# introduce itself: the fly-through starts on its own.
-	if world.params.cinematic_autostart:
+	# The episode plays itself on start: that is the whole point of the project.
+	if world.params.story_autostart:
+		set_story(true)
+	elif world.params.cinematic_autostart:
 		set_cinematic(true)
 
 
@@ -62,11 +67,53 @@ func _unhandled_input(event: InputEvent) -> void:
 			hud.refresh_stats()
 			hud.toggle_panel()
 		elif event.keycode == KEY_C:
-			set_cinematic(not _cinematic_on)
+			if _story_on:
+				set_story(false)
+			else:
+				set_cinematic(not _cinematic_on)
+		elif event.keycode == KEY_P:
+			if not _story_on:
+				set_story(false)
+				set_story(true)
+		elif event.keycode >= KEY_1 and event.keycode <= KEY_6:
+			if _story_on and story != null:
+				story.goto_shot(event.keycode - KEY_1)
 
 
 func is_cinematic() -> bool:
-	return _cinematic_on
+	return _cinematic_on or _story_on
+
+
+func is_story() -> bool:
+	return _story_on
+
+
+## Plays / stops episode 1 (scripts/story.gd).
+func set_story(on: bool) -> void:
+	if on:
+		if story == null:
+			story = preload("res://scripts/story.gd").new()
+			add_child(story)
+			story.world = world
+			story.hud = hud
+			story.build()
+			if world.params != null:
+				story.time_scale = world.params.story_time_scale
+		if cinematic != null:
+			cinematic.end()
+			_cinematic_on = false
+		player.input_enabled = false
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		story.play(0)
+		_story_on = true
+	else:
+		if story != null:
+			story.stop()
+		_story_on = false
+		player.input_enabled = true
+		player.camera.current = true
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		hud.show_hint("")
 
 
 ## Puts the automatic camera in charge (or hands control back to the player).
