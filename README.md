@@ -63,7 +63,24 @@ changes).
 | **V** | first person ⇄ third person |
 | **Mouse** | look (click to capture) |
 | **I** or **Esc** | open panel (time of day, weather, new world) |
+| **C** | automatic fly-through ⇄ manual |
 | **R** | respawn |
+
+### 🎥 The fly-through
+
+The project **starts in automatic mode**: `scripts/cinematic.gd` flies a camera
+around the whole island on a closed, seamless loop (96 s), then repeats forever.
+Nothing is tweened — position, look direction, sun height and fog are all pure
+functions of the loop time, so the motion is smooth and never drifts.
+
+* the path climbs and dives with the terrain, banking slightly into the turns
+* the sun travels from dawn to dusk across one loop, and mist rolls in
+* the FOV breathes gently (62°–68°) like a hand-held shot
+* press **C** (or the panel button) to take over and walk the island yourself,
+  press **C** again to let the camera fly on
+
+Tune it in `scripts/world_params.gd` (`cinematic_autostart`) or in the script
+itself (`duration`, `clearance`, `look_ahead`, `start_hour`, `day_span`).
 
 The panel shows live stats: grass/tree counts, height range, generation time.
 
@@ -78,6 +95,7 @@ The panel shows live stats: grass/tree counts, height range, generation time.
 | `scripts/noise_field.gd` | Seeded, table-free gradient noise, fBm and ridged multifractal. Identical results on every platform. |
 | `scripts/proc_textures.gd` | Draws the five ground texture sets (tileable, with normals) and the alpha cards for grass and pines. |
 | `scripts/player.gd` | Walking, gravity, sword flight, third-person cultivator, mouse look. |
+| `scripts/cinematic.gd` | The automatic camera: a closed sine-sum flight path, animated sun and fog, gentle FOV breathing. |
 | `scripts/hud.gd` | Loading screen + Kurdish/English control panel (bundled Noto Naskh Arabic). |
 | `scripts/world_params.gd` | Every tunable in one place. |
 | `tools/preview.py` | Pure-Python port of the height field → PNG island map. Iterate without Godot. |
@@ -190,6 +208,10 @@ height statistics. Exit code 0 = all good.
 
 **کۆنترۆل:** WASD ڕۆیشتن · Shift خێرا · Space بازدان · **F** فڕین بە شمشێر ·
 **V** کامێرا · **I / Esc** پانێڵی کات و کەشوهەوا · **R** گەڕانەوە.
+
+**ئەنیمەیشن:** پڕۆژەکە خۆی بە شێوەی ئۆتۆماتیک کامێرایەکی دەجووڵێنێت کە بە
+دەوری دوورگەکەدا دەفڕێت و خۆریش لە بەیانی بۆ ئێوارە دەگوازێتەوە (٩٦ چرکە،
+لوپ). **C** دابگرە بۆ وەرگرتنی کۆنترۆل و ڕۆیشتن بە پێ.
 
 ---
 

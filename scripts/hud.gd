@@ -23,12 +23,16 @@ var _panel: PanelContainer
 var _stats_label: Label
 var _time_slider: HSlider
 var _time_value: Label
+## Small caption shown at the bottom of the screen (used by the fly-through).
+var _hint: Label
+var _hint_tween: Tween
 
 
 func _ready() -> void:
 	layer = 10
 	_build_loading()
 	_build_panel()
+	_build_hint()
 	_panel.hide()
 
 
@@ -128,7 +132,14 @@ func _build_panel() -> void:
 		weather_row.add_child(b)
 
 	vbox.add_child(HSeparator.new())
-	vbox.add_child(_make_label("WASD joووڵە · Shift خێرا · Space بازدان · F فڕین · V کامێرا · R گەڕانەوە", 13, INK_DIM))
+	vbox.add_child(_make_label("WASD ڕۆیشتن · Shift خێرا · Space بازدان · F فڕین · V کامێرا · R گەڕانەوە", 13, INK_DIM))
+
+	var cine := Button.new()
+	cine.text = "ئەنیمەیشنی سینەمایی  ·  Cinematic (C)"
+	cine.add_theme_font_override("font", FONT_REGULAR)
+	cine.add_theme_font_size_override("font_size", 14)
+	cine.pressed.connect(_on_cinematic)
+	vbox.add_child(cine)
 	vbox.add_child(_make_label("چاککردنەوە  ·  Regenerate", 16, INK))
 	var regen := Button.new()
 	regen.text = "دروستکردنەوەی جیهان  ·  New world"
@@ -151,6 +162,46 @@ func _make_label(text: String, size: int, color: Color) -> Label:
 # ---------------------------------------------------------------------------
 # Public API used by Main
 # ---------------------------------------------------------------------------
+
+func _build_hint() -> void:
+	_hint = Label.new()
+	_hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_hint.offset_top = -74
+	_hint.offset_bottom = -34
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_hint.add_theme_font_override("font", FONT_REGULAR)
+	_hint.add_theme_font_size_override("font_size", 17)
+	_hint.add_theme_color_override("font_color", GOLD)
+	_hint.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_hint.add_theme_constant_override("outline_size", 5)
+	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint.modulate.a = 0.0
+	add_child(_hint)
+
+
+## Shows a centred caption that fades out on its own (empty text = hide).
+func show_hint(text: String) -> void:
+	if _hint == null:
+		return
+	if _hint_tween != null and _hint_tween.is_valid():
+		_hint_tween.kill()
+	_hint.text = text
+	_hint_tween = create_tween()
+	if text == "":
+		_hint_tween.tween_property(_hint, "modulate:a", 0.0, 0.5)
+	else:
+		_hint.modulate.a = 1.0
+		_hint_tween.tween_interval(4.0)
+		_hint_tween.tween_property(_hint, "modulate:a", 0.0, 1.2)
+
+
+func _on_cinematic() -> void:
+	var main := get_parent()
+	if main != null and main.has_method("set_cinematic"):
+		toggle_panel()
+		main.set_cinematic(true)
+
 
 func show_progress(step: String, fraction: float) -> void:
 	if _loading_bar:
@@ -196,15 +247,22 @@ func refresh_stats() -> void:
 
 func toggle_panel() -> void:
 	_panel.visible = not _panel.visible
-	if player != null:
+	if player != null and not _cinematic_running():
 		player.input_enabled = not _panel.visible
 	if _panel.visible:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		if _time_slider and world != null:
 			_time_slider.set_value_no_signal(world.params.time_of_day)
 		refresh_stats()
-	else:
+	elif not _cinematic_running():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## True while the automatic camera owns the view - then the HUD must not grab
+## the mouse back or re-enable player input.
+func _cinematic_running() -> bool:
+	var main := get_parent()
+	return main != null and main.has_method("is_cinematic") and main.is_cinematic()
 
 
 func _unhandled_input(event: InputEvent) -> void:

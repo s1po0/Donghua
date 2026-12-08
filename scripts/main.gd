@@ -7,6 +7,11 @@ const WorldParams := preload("res://scripts/world_params.gd")
 @onready var player: CharacterBody3D = $Player
 @onready var hud: CanvasLayer = $HUD
 
+## Automatic fly-through camera (press C). Created on demand so it costs nothing
+## until someone uses it.
+var cinematic: Camera3D = null
+var _cinematic_on: bool = false
+
 
 func _ready() -> void:
 	var params: RefCounted = WorldParams.new()
@@ -43,6 +48,11 @@ func _on_world_ready() -> void:
 	player.spawn_at(best.x, best.y)
 	player.input_enabled = true
 
+	# If the project is opened with no one at the keyboard, let the island
+	# introduce itself: the fly-through starts on its own.
+	if world.params.cinematic_autostart:
+		set_cinematic(true)
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -51,3 +61,31 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.keycode == KEY_F1:
 			hud.refresh_stats()
 			hud.toggle_panel()
+		elif event.keycode == KEY_C:
+			set_cinematic(not _cinematic_on)
+
+
+func is_cinematic() -> bool:
+	return _cinematic_on
+
+
+## Puts the automatic camera in charge (or hands control back to the player).
+func set_cinematic(on: bool) -> void:
+	if on:
+		if cinematic == null:
+			cinematic = preload("res://scripts/cinematic.gd").new()
+			add_child(cinematic)
+			cinematic.world = world
+		player.input_enabled = false
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		cinematic.begin()
+		_cinematic_on = true
+		hud.show_hint("C  ·  خۆکار / auto")
+	else:
+		if cinematic != null:
+			cinematic.end()
+		_cinematic_on = false
+		player.input_enabled = true
+		player.camera.current = true
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		hud.show_hint("")

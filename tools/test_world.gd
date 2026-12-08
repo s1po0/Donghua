@@ -128,6 +128,34 @@ func _test_proc_textures() -> void:
 	_check("pine card opaque at base", pine.get_pixel(32, 62).a > 0.5)
 
 
+## The fly-through must be a closed, seam-free loop that never dips into the
+## ground: sample it densely and assert continuity + clearance.
+func _test_cinematic_path(world: Node3D) -> void:
+	print("[cinematic]")
+	var cam: Camera3D = load("res://scripts/cinematic.gd").new()
+	cam.world = world
+	root.add_child(cam)
+	cam.begin()
+	var prev: Vector3 = cam._path_point(0.0)
+	var start: Vector3 = prev
+	var max_jump: float = 0.0
+	var min_clearance: float = 1.0e20
+	var steps: int = 200
+	for i in range(1, steps + 1):
+		var k: float = float(i) / float(steps)
+		var p: Vector3 = cam._path_point(fposmod(k, 1.0))
+		max_jump = maxf(max_jump, p.distance_to(prev))
+		min_clearance = minf(min_clearance, p.y - world.height_at(p.x, p.z))
+		prev = p
+	_check("path is closed", prev.distance_to(start) < 1.0,
+		"gap %.3f m" % prev.distance_to(start))
+	_check("path is continuous", max_jump < 120.0, "max step %.1f m" % max_jump)
+	_check("camera clears the terrain", min_clearance > 0.0,
+		"min clearance %.1f m" % min_clearance)
+	cam.end()
+	cam.queue_free()
+
+
 func _test_world_generation() -> void:
 	print("[world generation]")
 	var has_t3d: bool = ClassDB.class_exists("Terrain3D") and ClassDB.can_instantiate("Terrain3D")
@@ -166,5 +194,6 @@ func _test_world_generation() -> void:
 	_check("height_at matches the height map", absf(world.height_at(hx, hz) - direct) < 2.0,
 		"%.2f vs %.2f" % [world.height_at(hx, hz), direct])
 	_check("foliage was placed or skipped", world.stats["grass_count"] >= 0)
+	_test_cinematic_path(world)
 	world.queue_free()
 	await process_frame

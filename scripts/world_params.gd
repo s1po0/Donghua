@@ -36,5 +36,10 @@ var weather: int = 0   # 0 = clear, 1 = mist, 2 = rain, 3 = storm
 ## Strength of the wind animation on grass and trees (0 = still air).
 var wind_strength: float = 0.35
 
+# --- Presentation --------------------------------------------------------
+## Start the automatic fly-through (scripts/cinematic.gd) as soon as the world is
+## ready. Press C at any time to leave it and walk the island yourself.
+var cinematic_autostart: bool = true
+
 # --- Determinism ---------------------------------------------------------
 var seed: int = 20240118
