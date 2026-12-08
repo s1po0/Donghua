@@ -25,7 +25,7 @@ func _init() -> void:
 	_test_control_packing()
 	_test_params()
 	_test_proc_textures()
-	await _test_terrain3d_available()
+	await _test_world_generation()
 	print("\n%d checks, %d failures" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -128,12 +128,10 @@ func _test_proc_textures() -> void:
 	_check("pine card opaque at base", pine.get_pixel(32, 62).a > 0.5)
 
 
-func _test_terrain3d_available() -> void:
-	print("[terrain3d]")
-	if not ClassDB.class_exists("Terrain3D"):
-		print("  skip  Terrain3D extension not loaded in this environment")
-		return
-	_check("Terrain3D can be instantiated", ClassDB.can_instantiate("Terrain3D"))
+func _test_world_generation() -> void:
+	print("[world generation]")
+	var has_t3d: bool = ClassDB.class_exists("Terrain3D") and ClassDB.can_instantiate("Terrain3D")
+	print("  backend: ", "Terrain3D" if has_t3d else "built-in fallback")
 
 	var world: Node3D = WorldGenerator.new()
 	var p: RefCounted = WorldParams.new()
@@ -147,6 +145,8 @@ func _test_terrain3d_available() -> void:
 	var elapsed := Time.get_ticks_msec() - start
 	print("  generated a 1024 m world in %d ms" % elapsed)
 	_check("terrain node created", world.terrain != null)
+	_check("backend matches availability", world.using_terrain3d == has_t3d)
+	_check("height arrays captured", not world._heights.is_empty())
 	var h: float = world.height_at(0.0, 0.0)
 	_check("height at centre is finite", is_finite(h))
 	_check("height range is sane",
@@ -156,5 +156,15 @@ func _test_terrain3d_available() -> void:
 	_check("sea floor exists", world.stats["height_min"] < p.sea_level)
 	_check("peak above snow line",
 		world.stats["height_max"] > p.sea_level + p.peak_height * 0.62)
+	# height_at() must agree with the stored map within a couple of metres
+	var hx: float = 120.0
+	var hz: float = -80.0
+	var half: float = float(world._world_pixels) * 0.5
+	var px: int = int(hx + half)
+	var pz: int = int(hz + half)
+	var direct: float = world._heights[pz * world._world_pixels + px]
+	_check("height_at matches the height map", absf(world.height_at(hx, hz) - direct) < 2.0,
+		"%.2f vs %.2f" % [world.height_at(hx, hz), direct])
+	_check("foliage was placed or skipped", world.stats["grass_count"] >= 0)
 	world.queue_free()
 	await process_frame

@@ -36,7 +36,8 @@ const LAND_PERCENTILE := 21.0
 ## Percentile that becomes the highest peak.
 const PEAK_PERCENTILE := 99.5
 
-var terrain: Node3D
+var terrain: Node3D          # Terrain3D when available, else the fallback
+var using_terrain3d: bool = false
 var water: MeshInstance3D
 var world_env: WorldEnvironment
 var sun: DirectionalLight3D
@@ -57,6 +58,11 @@ var _rng := RandomNumberGenerator.new()
 var _height_image: Image
 var _slope_image: Image
 var _control_image: Image
+# Raw arrays shared by both backends (Terrain3D and the fallback mesh).
+var _heights := PackedFloat32Array()
+var _base_ids := PackedByteArray()
+var _overlay_ids := PackedByteArray()
+var _blends := PackedByteArray()
 var _world_pixels: int = 0
 var _world_origin: Vector3 = Vector3.ZERO
 
@@ -70,7 +76,6 @@ func _ready() -> void:
 
 	if not TerrainCheck.is_available():
 		TerrainCheck.show_missing_message(self)
-		return
 
 	var t0 := Time.get_ticks_msec()
 	_build_environment()
@@ -151,6 +156,33 @@ func set_time_of_day(hour: float) -> void:
 
 func _build_terrain() -> void:
 	_progress("Preparing the canvas", 0.02)
+	using_terrain3d = TerrainCheck.is_available()
+	if using_terrain3d:
+		_setup_terrain3d()
+	else:
+		_setup_fallback()
+
+	var map_size: int = 1024 * params.world_size
+	_world_pixels = map_size
+	var half: float = float(map_size) * 0.5
+	_world_origin = Vector3(-half, 0.0, -half)
+
+	_progress("Raising the massif", 0.12)
+	await _generate_maps_async(map_size)
+
+	_progress("Importing regions", 0.8)
+	if using_terrain3d:
+		terrain.data.import_images([_height_image, _control_image, null], _world_origin, 0.0, 1.0)
+		terrain.data.update_maps(3, true, true)
+		terrain.collision.mode = COLLISION_DYNAMIC_GAME
+	else:
+		_build_fallback_mesh()
+
+	_progress("Filling the lake", 0.86)
+	_build_water()
+
+
+func _setup_terrain3d() -> void:
 	terrain = ClassDB.instantiate("Terrain3D")
 	terrain.name = "Terrain3D"
 	add_child(terrain)
@@ -173,21 +205,26 @@ func _build_terrain() -> void:
 	_progress("Weaving textures", 0.06)
 	_create_assets()
 
-	var map_size: int = 1024 * params.world_size
-	_world_pixels = map_size
-	var half: float = float(map_size) * 0.5
-	_world_origin = Vector3(-half, 0.0, -half)
 
-	_progress("Raising the massif", 0.12)
-	await _generate_maps_async(map_size)
+func _setup_fallback() -> void:
+	terrain = Node3D.new()
+	terrain.name = "FallbackTerrain"
+	add_child(terrain)
+	push_warning("Terrain3D not found - using the built-in GDScript terrain.")
 
-	_progress("Importing regions", 0.8)
-	terrain.data.import_images([_height_image, _control_image, null], _world_origin, 0.0, 1.0)
-	terrain.data.update_maps(3, true, true)
 
-	_progress("Filling the lake", 0.86)
-	_build_water()
-	terrain.collision.mode = COLLISION_DYNAMIC_GAME
+## Builds chunked meshes + collision from the generated maps (no addon needed).
+func _build_fallback_mesh() -> void:
+	_progress("Building meshes", 0.8)
+	var textures: Array = []
+	for style in ["grass", "rock", "sand", "snow", "moss"]:
+		textures.append(_tex_gen.make_ground(style, 256)["albedo"])
+	var fb: Node3D = preload("res://scripts/fallback_terrain.gd").new()
+	fb.name = "FallbackTerrainMesh"
+	terrain.add_child(fb)
+	fb.chunks = 6 if params.world_size >= 3 else 4
+	fb.sample_step = 2 if params.world_size >= 3 else 1
+	fb.build(_heights, _world_pixels, _base_ids, _overlay_ids, _blends, textures)
 
 
 ## Height + slope + control maps are expensive (millions of noise samples), so
@@ -352,6 +389,7 @@ func _generate_heightmap(map_size: int) -> void:
 			var slope: float = atan(sqrt(dx * dx + dy * dy) / spacing)
 			_slope_image.set_pixel(x, y, Color(clampf(slope / (PI * 0.5), 0.0, 1.0), 0.0, 0.0, 1.0))
 
+	_heights = heights
 	stats.height_min = min_h
 	stats.height_max = max_h
 
@@ -376,6 +414,9 @@ func _pack_control(base_id: int, overlay_id: int, blend: int, rot: int, uv_scale
 
 func _generate_controlmap(map_size: int) -> void:
 	_control_image = Image.create_empty(map_size, map_size, false, Image.FORMAT_RF)
+	_base_ids.resize(map_size * map_size)
+	_overlay_ids.resize(map_size * map_size)
+	_blends.resize(map_size * map_size)
 	var sea: float = params.sea_level
 	var snow_line: float = sea + params.peak_height * 0.72
 	var high_line: float = sea + params.peak_height * 0.55
@@ -406,8 +447,13 @@ func _generate_controlmap(map_size: int) -> void:
 				blend = clampf((slope - 0.68) / 0.4, 0.0, 1.0)
 
 			var rot: int = int(_nf.noise_2d(float(x) * 0.03, float(y) * 0.03, 5) * 7.0 + 7.5) % 16
-			var packed: float = _pack_control(base_id, overlay_id, int(blend * 255.0), rot, 4)
+			var blend_byte: int = int(blend * 255.0)
+			var packed: float = _pack_control(base_id, overlay_id, blend_byte, rot, 4)
 			_control_image.set_pixel(x, y, Color(packed, 0.0, 0.0, 1.0))
+			var i: int = y * map_size + x
+			_base_ids[i] = base_id
+			_overlay_ids[i] = overlay_id
+			_blends[i] = blend_byte
 
 
 # ---------------------------------------------------------------------------
@@ -590,12 +636,54 @@ func _build_foliage() -> void:
 				world))
 			placed_grass += 1
 
-	if terrain.instancer == null:
-		return
-	terrain.instancer.add_transforms(0, grass_transforms, PackedColorArray(), false)
-	terrain.instancer.add_transforms(1, pine_transforms, pine_colors, true)
+	if using_terrain3d:
+		if terrain.instancer == null:
+			return
+		terrain.instancer.add_transforms(0, grass_transforms, PackedColorArray(), false)
+		terrain.instancer.add_transforms(1, pine_transforms, pine_colors, true)
+	else:
+		_progress("Placing foliage", 0.92)
+		_add_multimesh("Grass", grass_transforms, _tex_gen.make_grass_card(128), Vector2(1.7, 1.15))
+		_add_multimesh("Pine", pine_transforms, _tex_gen.make_pine_card(128), Vector2(8.0, 9.0))
 	stats.grass_count = grass_transforms.size()
 	stats.tree_count = pine_transforms.size()
+
+
+## Fallback foliage: one MultiMeshInstance3D per species (no addon needed).
+func _add_multimesh(label: String, xforms: Array[Transform3D], card: Image, card_size: Vector2) -> void:
+	if xforms.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var quad := QuadMesh.new()
+	quad.size = card_size
+	quad.center_offset = Vector3(0.0, card_size.y * 0.5, 0.0)
+	mm.mesh = quad
+	mm.instance_count = xforms.size()
+	for i in xforms.size():
+		mm.set_instance_transform(i, xforms[i])
+		mm.set_instance_color(i, Color(1, 1, 1))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = label
+	mmi.multimesh = mm
+	mmi.material_override = _make_foliage_material(card)
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	terrain.add_child(mmi)
+
+
+func _make_foliage_material(card: Image) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	var shader := Shader.new()
+	shader.code = FOLIAGE_SHADER
+	mat.shader = shader
+	mat.set_shader_parameter("albedo_tex", ImageTexture.create_from_image(card))
+	mat.set_shader_parameter("alpha_scissor_threshold", 0.42)
+	mat.set_shader_parameter("tint", Color(1, 1, 1))
+	mat.set_shader_parameter("backlight_color", Color(0.35, 0.42, 0.30))
+	mat.set_shader_parameter("wind_strength", params.wind_strength)
+	mat.set_shader_parameter("wind_speed", 1.1)
+	return mat
 
 
 # ---------------------------------------------------------------------------
@@ -674,7 +762,24 @@ func set_weather(mode: int) -> void:
 func height_at(x: float, z: float) -> float:
 	if terrain == null:
 		return params.sea_level
-	return terrain.data.get_height(Vector3(x, 0.0, z))
+	if using_terrain3d:
+		return terrain.data.get_height(Vector3(x, 0.0, z))
+	# Fallback: bilinear lookup in the generated height array.
+	if _heights.is_empty():
+		return params.sea_level
+	var half: float = float(_world_pixels) * 0.5
+	var px: float = clampf(x + half, 0.0, float(_world_pixels - 2))
+	var pz: float = clampf(z + half, 0.0, float(_world_pixels - 2))
+	var x0: int = int(px)
+	var z0: int = int(pz)
+	var fx: float = px - float(x0)
+	var fz: float = pz - float(z0)
+	var wp: int = _world_pixels
+	var h00: float = _heights[z0 * wp + x0]
+	var h10: float = _heights[z0 * wp + x0 + 1]
+	var h01: float = _heights[(z0 + 1) * wp + x0]
+	var h11: float = _heights[(z0 + 1) * wp + x0 + 1]
+	return lerpf(lerpf(h00, h10, fx), lerpf(h01, h11, fx), fz)
 
 
 func world_bounds() -> float:
@@ -701,8 +806,6 @@ func regenerate() -> void:
 	_tex_gen = ProcTextures.new(params.seed)
 	_rng.seed = params.seed
 
-	if not TerrainCheck.is_available():
-		return
 	var t0 := Time.get_ticks_msec()
 	await _build_terrain()
 	_build_foliage()

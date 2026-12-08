@@ -7,21 +7,17 @@ static func is_available() -> bool:
 	return ClassDB.class_exists("Terrain3D") and ClassDB.can_instantiate("Terrain3D")
 
 
+## Shown as a small toast when the Terrain3D binaries are missing; the game
+## keeps running on the built-in GDScript terrain.
 static func show_missing_message(parent: Node) -> void:
-	var msg := """Terrain3D extension not loaded.
+	var msg := """Terrain3D addon not loaded - using the built-in terrain.
 
-The addon is in res://addons/terrain_3d but its native library
-(bin/libterrain.*) is missing for this platform.
-
-Fix it in one of these ways:
-  1. Open the project in the Godot editor with the Terrain3D
-     plugin enabled (AssetLib > Terrain3D > Download).
-  2. Copy the bin/ folder from the Terrain3D release zip into
-     res://addons/terrain_3d/bin/
-
-See README.md for details.
+For far better performance and features, add the native library:
+  1. Download Terrain3D_v1.1.0-stable.zip from github.com/TokisanGames/Terrain3D
+  2. Copy its addons/terrain_3d/bin/ folder into res://addons/terrain_3d/bin/
+  3. Restart the project (see README.md).
 """
-	push_error(msg)
+	push_warning(msg)
 	var layer := CanvasLayer.new()
 	parent.add_child(layer)
 	var panel := PanelContainer.new()

@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# ─────────────────────────────────────────────────────────────────────────────
+# OPTIONAL. The game runs without this script using its built-in terrain
+# (scripts/fallback_terrain.gd). Use this only if you want the Terrain3D
+# backend, which is much faster on big worlds.
+# ─────────────────────────────────────────────────────────────────────────────
+#
 # Download the Terrain3D native binaries (libterrain.*) into
 # addons/terrain_3d/bin/ for this platform.
 #
