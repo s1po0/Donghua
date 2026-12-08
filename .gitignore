@@ -1,0 +1,16 @@
+# Godot 4
+.godot/
+*.translation
+
+# Terrain3D region data written at runtime (user://) – never commit
+docs/terrain_data/
+
+# Exports
+build/
+export/
+*.pck
+*.zip
+
+# Python tooling
+__pycache__/
+*.pyc
