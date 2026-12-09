@@ -11,14 +11,26 @@ import http.server
 import os
 import socketserver
 import sys
+import urllib.parse
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
-ROOT = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = HERE                      # web/ is the site root
+DOCS = os.path.join(os.path.dirname(HERE), "docs")
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=ROOT, **kwargs)
+
+    def translate_path(self, path):
+        # `/<docs/x>` is served from the repository's docs/ folder, so the
+        # concept-art gallery is reachable from the same preview server.
+        clean = urllib.parse.urlsplit(path).path
+        if clean.startswith("/docs/"):
+            rest = urllib.parse.unquote(clean[len("/docs/"):])
+            return os.path.join(DOCS, *[p for p in rest.split("/") if p not in ("..", "")])
+        return super().translate_path(path)
 
     def end_headers(self):
         # Allow embedding in the preview iframe and give the module loader a

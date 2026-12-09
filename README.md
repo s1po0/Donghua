@@ -8,6 +8,16 @@ with ink-painting ridges, the texture map that decides where grass / rock / moss
 foliage instances, the water, the sky, the sun and the drifting mist.
 **No imported models, no downloaded textures, no asset packs.**
 
+## 🎨 Episode 1 — concept art
+
+Six illustrated stills, one per shot, showing the art direction the 3D build
+aims for:
+
+![concepts](docs/story/concepts.png)
+
+Open `docs/story/index.html` for the full-size gallery (served at `/docs/story/`
+by the preview server).
+
 ![preview](docs/preview.png)
 
 *The map above is rendered by `tools/preview.py`, a pure-Python port of the very
