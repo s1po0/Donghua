@@ -15,7 +15,18 @@ same noise the game uses — so it is an accurate picture of the island you get.
 
 ---
 
-## ⚡ Run it — two ways
+## ⚡ Run it — three ways
+
+### 0) In a browser, right now
+
+```bash
+python3 web/serve.py 8080      # then open http://localhost:8080
+```
+
+A self-contained three.js build lives in `web/`: the same island (same noise,
+same formula, same -26 m … 420 m range) and the same six-shot episode, no
+install and no build step. See `web/README.md` for deployment (Vercel, Netlify,
+GitHub Pages — any static host).
 
 ### A) Zero setup (stock Godot, nothing else)
 
