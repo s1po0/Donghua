@@ -109,10 +109,54 @@ export function buildTerrain(world, step = 4) {
 
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.94,
+    roughness: 0.92,
     metalness: 0.0,
     flatShading: false,
   });
+  // Detail: a triplanar-ish noise break-up + subtle normal perturbation, so the
+  // ground is not a flat wash of colour up close.
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uDetailScale = { value: 0.35 };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vWorldPos;`)
+      .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+        vWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vWorldPos;
+        uniform float uDetailScale;
+        float hash3(vec3 p) {
+          return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+        }
+        float vnoise(vec3 p) {
+          vec3 i = floor(p);
+          vec3 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float n000 = hash3(i);
+          float n100 = hash3(i + vec3(1,0,0));
+          float n010 = hash3(i + vec3(0,1,0));
+          float n110 = hash3(i + vec3(1,1,0));
+          float n001 = hash3(i + vec3(0,0,1));
+          float n101 = hash3(i + vec3(1,0,1));
+          float n011 = hash3(i + vec3(0,1,1));
+          float n111 = hash3(i + vec3(1,1,1));
+          return mix(
+            mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
+            mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y),
+            f.z);
+        }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float n1 = vnoise(vWorldPos * 0.09);
+        float n2 = vnoise(vWorldPos * 0.42);
+        float n3 = vnoise(vWorldPos * 2.1);
+        float detail = (n1 - 0.5) * 0.42 + (n2 - 0.5) * 0.24 + (n3 - 0.5) * 0.10;
+        diffuseColor.rgb *= (1.0 + detail);
+        // A hint of moss/lichen speckle on the mid greens.
+        float speck = smoothstep(0.72, 0.95, n3) * smoothstep(0.02, 0.4, diffuseColor.g - diffuseColor.r);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.34, 0.16), speck * 0.35);`);
+  };
+  mat.customProgramCacheKey = () => 'terrain-detail';
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'Terrain';
   mesh.receiveShadow = true;
@@ -125,18 +169,86 @@ export function buildTerrain(world, step = 4) {
 // ---------------------------------------------------------------------------
 
 export function buildWater(extent) {
-  const geo = new THREE.PlaneGeometry(extent, extent, 64, 64);
-  const mat = new THREE.MeshStandardMaterial({
-    color: 0x2b5560,
-    roughness: 0.08,
-    metalness: 0.35,
+  const geo = new THREE.PlaneGeometry(extent, extent, 128, 128);
+  const mat = new THREE.ShaderMaterial({
     transparent: true,
-    opacity: 0.86,
+    uniforms: {
+      uTime: { value: 0 },
+      uDeep: { value: new THREE.Color(0x0c1a24) },
+      uShallow: { value: new THREE.Color(0x2c5d68) },
+      uSky: { value: new THREE.Color(0x9fb6c9) },
+      uSunDir: { value: new THREE.Vector3(0.4, 0.7, 0.3).normalize() },
+    },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      varying vec3 vWorld;
+      varying vec2 vUv2;
+
+      float wave(vec2 p, float t) {
+        return sin(p.x * 0.06 + t * 0.9) * 0.5
+             + sin(p.y * 0.08 - t * 1.1) * 0.4
+             + sin((p.x + p.y) * 0.13 + t * 1.7) * 0.25;
+      }
+
+      void main() {
+        vUv2 = uv;
+        vec3 p = position;
+        vec4 world = modelMatrix * vec4(p, 1.0);
+        world.y += wave(world.xz, uTime) * 0.55;
+        vWorld = world.xyz;
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uDeep;
+      uniform vec3 uShallow;
+      uniform vec3 uSky;
+      uniform vec3 uSunDir;
+      varying vec3 vWorld;
+      varying vec2 vUv2;
+
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+      float vnoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
+                   mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+      }
+
+      void main() {
+        // Two scrolling noise layers fake a moving normal.
+        float n1 = vnoise(vWorld.xz * 0.02 + vec2(uTime * 0.05, uTime * 0.03));
+        float n2 = vnoise(vWorld.xz * 0.07 - vec2(uTime * 0.09, uTime * 0.06));
+        vec3 normal = normalize(vec3((n1 - 0.5) * 0.35 + (n2 - 0.5) * 0.2, 1.0,
+                                     (n2 - 0.5) * 0.35 + (n1 - 0.5) * 0.2));
+
+        vec3 viewDir = normalize(cameraPosition - vWorld);
+        float fres = pow(1.0 - clamp(dot(viewDir, normal), 0.0, 1.0), 3.0);
+
+        vec3 col = mix(uDeep, uShallow, clamp(n1 * 1.2, 0.0, 1.0));
+        col = mix(col, uSky, fres * 0.8);
+
+        // Specular glint.
+        vec3 halfV = normalize(viewDir + uSunDir);
+        float spec = pow(max(dot(normal, halfV), 0.0), 220.0);
+        col += vec3(1.0, 0.95, 0.86) * spec * 2.4;
+
+        // Foam along the crests near the camera.
+        float crest = smoothstep(0.62, 0.95, n2);
+        float dist = length(cameraPosition - vWorld);
+        col = mix(col, vec3(0.88, 0.93, 0.95), crest * 0.18 * (1.0 - smoothstep(0.0, 400.0, dist)));
+
+        gl_FragColor = vec4(col, 0.88 + fres * 0.1);
+      }
+    `,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = SEA;
   mesh.name = 'Lake';
+  mesh.userData.material = mat;
   return mesh;
 }
 
@@ -146,6 +258,25 @@ export function buildWater(extent) {
 
 const mat = (color, roughness = 0.85, metalness = 0) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness });
+
+// Clear-coated lacquer for the red pillars and beams.
+const lacquerMat = (color = 0x7a1712) =>
+  new THREE.MeshPhysicalMaterial({
+    color,
+    roughness: 0.28,
+    metalness: 0.05,
+    clearcoat: 0.9,
+    clearcoatRoughness: 0.14,
+  });
+
+// Aged bronze / gold for the roof ridges and ornaments.
+const goldMat = () =>
+  new THREE.MeshStandardMaterial({
+    color: 0xd9ae4f,
+    roughness: 0.28,
+    metalness: 0.95,
+    envMapIntensity: 1.4,
+  });
 
 const glowMat = (color, intensity = 2.2) =>
   new THREE.MeshStandardMaterial({
@@ -236,9 +367,9 @@ export function buildPalace(span = 62, tiers = 3) {
 
   const stone = mat(C.stone, 0.92);
   const stoneDark = mat(C.stoneDark, 0.95);
-  const lacquer = mat(C.lacquer, 0.55, 0.05);
+  const lacquer = lacquerMat(C.lacquer);
   const roof = mat(C.roof, 0.7);
-  const gold = mat(C.gold, 0.32, 0.85);
+  const gold = goldMat();
   const wood = mat(C.wood, 0.85);
 
   // Terrace

@@ -263,6 +263,9 @@ export class Stage {
     this.shockwave.position.copy(this.sipanAwakened.position).add(new THREE.Vector3(0, 1.2, 0));
     this.sites.palace.add(this.shockwave);
 
+    // A serpent that circles the rift (shot 1).
+    this.snake = null;
+
     this.hideAll();
   }
 
@@ -282,6 +285,9 @@ export class Stage {
   }
 
   showOnly(which) {
+    // A serpent that circles the rift (shot 1).
+    this.snake = null;
+
     this.hideAll();
     if (this.sites[which]) this.sites[which].visible = true;
   }

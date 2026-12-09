@@ -6,10 +6,13 @@
 import * as THREE from './vendor/three.module.js';
 import { buildHeights, heightAt, PARAMS } from './world.js';
 import * as SCENE from './scene.js';
+import * as ENV from './environment.js';
+import { createPipeline } from './render.js';
 import { Stage, Director, SHOTS } from './story.js';
+import { buildSnake } from './snake.js';
 
 const SIZE = 1536;   // world pixels (1 m each) - a 1.5 km island
-const STEP = 4;      // metres between terrain vertices
+const STEP = 2;      // metres between terrain vertices
 
 const els = {
   loading: document.getElementById('loading'),
@@ -37,13 +40,14 @@ const state = {
 // Renderer / scene
 // ---------------------------------------------------------------------------
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.0;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.getElementById('canvas-wrap').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -52,6 +56,13 @@ const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerH
 // Sky + fog
 const sky = SCENE.buildSky();
 scene.add(sky);
+
+// Reflect the sky into metallic surfaces (gold ornaments, water highlights).
+const pmrem = new THREE.PMREMGenerator(renderer);
+pmrem.compileEquirectangularShader();
+const envScene = new THREE.Scene();
+envScene.add(SCENE.buildSky());
+const envRT = pmrem.fromScene(envScene, 0.04);
 scene.fog = new THREE.FogExp2(0xbccbd8, 0.00022);
 
 // Sun
@@ -97,6 +108,17 @@ async function boot() {
   const water = SCENE.buildWater(SIZE * 1.9);
   scene.add(water);
 
+  setProgress('ڕوەک و بەرد · Foliage & rock', 0.68);
+  await nextFrame();
+  const foliage = ENV.scatterFoliage(world, { half: SIZE * 0.5, peak: PARAMS.peakHeight });
+  scene.add(foliage);
+  const rocks = ENV.scatterRocks(world, { half: SIZE * 0.5, count: 320 });
+  scene.add(rocks);
+  const clouds = ENV.buildClouds();
+  scene.add(clouds);
+  const birds = ENV.buildBirds();
+  scene.add(birds);
+
   setProgress('ڕازاندنەوە · Dressing the sets', 0.82);
   await nextFrame();
 
@@ -124,6 +146,11 @@ async function boot() {
     estateY: heightAt(world, half * 0.42, half * 0.38) - 1,
   });
   scene.add(stage.group);
+
+  // The spirit beast: a 3D serpent that circles the rift.
+  const snake = buildSnake({ radius: 2.6, length: 130 });
+  snake.position.copy(stage.riftPos).add(new THREE.Vector3(0, -120, 0));
+  stage.sites.rift.add(snake);
 
   setProgress('کامێرا · Camera', 0.94);
   await nextFrame();
@@ -162,6 +189,13 @@ async function boot() {
     if (e.key.toLowerCase() === 'c') els.orbit.click();
   });
 
+  scene.environment = envRT.texture;
+  scene.environmentIntensity = 0.45;
+
+  const pipeline = createPipeline(renderer, scene, camera);
+  pipelineRef = pipeline;
+
+  document.body.classList.add('cinema');
   els.loading.classList.add('done');
   els.hud.classList.add('ready');
 
@@ -174,10 +208,25 @@ async function boot() {
   let orbitTarget = new THREE.Vector3(0, palaceY * 0.4, 0);
   let orbitAngle = 0;
 
+  let frames = 0;
+  let fpsTimer = 0;
+  let fps = 60;
+  const fpsEl = document.getElementById('fps');
+
   function loop() {
     requestAnimationFrame(loop);
     const dt = Math.min(clock.getDelta(), 0.05);
     elapsed += dt;
+
+    // Rolling FPS readout (cheap: one update every half second).
+    frames++;
+    fpsTimer += dt;
+    if (fpsTimer >= 0.5) {
+      fps = Math.round(frames / fpsTimer);
+      frames = 0;
+      fpsTimer = 0;
+      if (fpsEl) fpsEl.textContent = `${fps} fps`;
+    }
 
     if (state.orbit) {
       orbitAngle += dt * 0.08;
@@ -199,8 +248,19 @@ async function boot() {
     // Sun follows the current shot's hour.
     const hour = SHOTS[director.index]?.hour ?? 9;
     updateSun(hour);
+    if (water.userData.material) {
+      water.userData.material.uniforms.uSunDir.value.copy(sun.position).normalize();
+      water.userData.material.uniforms.uSky.value.setHSL(0.57, 0.22, 0.35 + ambient.intensity * 0.18);
+    }
 
-    renderer.render(scene, camera);
+    // Living set: wind on foliage, clouds drifting, birds circling, snake.
+    ENV.tickWind(foliage.userData.windMaterials, elapsed);
+    if (water.userData.material) water.userData.material.uniforms.uTime.value = elapsed;
+    clouds.userData.tick(dt, elapsed);
+    birds.userData.tick(dt, elapsed);
+    snake.userData.update(elapsed);
+
+    pipeline.render(dt, elapsed);
   }
 
   function updateSun(hour) {
@@ -235,6 +295,10 @@ async function boot() {
 
 function showShot(shot, index) {
   els.shotNum.textContent = String(index + 1).padStart(2, '0');
+  // Restart the title animation for each cut.
+  els.shotTitle.style.animation = 'none';
+  void els.shotTitle.offsetWidth;
+  els.shotTitle.style.animation = '';
   els.shotTitle.textContent = shot.title;
   els.shotSub.textContent = shot.subtitle;
   els.time.textContent = shot.time;
@@ -257,10 +321,12 @@ function buildShotButtons(stage) {
   });
 }
 
+let pipelineRef = null;
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  if (pipelineRef) pipelineRef.setSize(window.innerWidth, window.innerHeight);
 });
 
 boot().catch((err) => {

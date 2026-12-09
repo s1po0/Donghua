@@ -16,7 +16,22 @@ python3 web/serve.py 8080     # http://localhost:8080
 | `scene.js` | Terrain mesh with per-vertex ground colours, water, palace, pavilions, vault, rift, fire, characters, shockwave, pillar of light, sky shader. |
 | `story.js` | The director: the six shots of episode 1, camera keyframes, sets, time of day, effects. |
 | `main.js` | Renderer, sun, loading screen, HUD wiring, the render loop. |
-| `vendor/` | three.js r187 (MIT), vendored so the page works offline. |
+| `environment.js` | Grass tufts and pines as instanced meshes with a wind vertex shader, rock outcrops, drifting cloud sprites, circling birds. |
+| `snake.js` | A fully procedural 3D serpent: tube body on a travelling wave, shader-drawn scales and pale belly, horned head, burning gold eyes, flicking forked tongue. |
+| `render.js` | Post-processing: bloom, ACES tone map, and a cinematic grade (teal/orange split, vignette, animated film grain). |
+| `vendor/` | three.js r187 (MIT) plus the post-processing addons, vendored so the page works offline. |
+
+## Look
+
+* physically-based clear-coated lacquer on the palace pillars, bronze-gold on
+  the roof ridges, sky reflection in the water and metals (PMREM env map)
+* animated water shader: two scrolling noise layers, Fresnel sky mix, sun glint,
+  crest foam
+* wind on every plant, cloud sprites drifting across the island, birds circling
+  the summit, and the serpent swimming round the rift
+* 2 m terrain vertices with a triplanar detail shader so the ground is not a
+  flat wash of colour up close
+* letterboxed HUD, per-shot title animation, live FPS readout
 
 ## Controls
 
