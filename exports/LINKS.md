@@ -1,10 +1,16 @@
-# Donghua — Episode 1
+# دۆنخوا — ئەپیزۆد ١
 
-## MP4 (direct)
+## ڤیدیۆ (پەڕەیەک تەنها بۆ ڤیدیۆ)
+https://8080-ip1yo9hbqxaftiznyd4x6.e2b.app/episode
+
+## MP4 ڕاستەوخۆ
 https://8080-ip1yo9hbqxaftiznyd4x6.e2b.app/docs/story/episode1.mp4
 
-Local copy: `exports/donghua-episode1.mp4` (3.1 MB, 35 s, 960x540, 24 fps)
+## گەلەری
+https://8080-ip1yo9hbqxaftiznyd4x6.e2b.app/docs/story/
 
-## Gallery / web build (same server)
-- Gallery: https://8080-ip1yo9hbqxaftiznyd4x6.e2b.app/docs/story/
-- Game:    https://8080-ip1yo9hbqxaftiznyd4x6.e2b.app/
+## یاری (3D)
+https://8080-ip1yo9hbqxaftiznyd4x6.e2b.app/
+
+---
+فایلی ناوخۆیی: `exports/donghua-episode1.mp4` · ٣.١ MB · ٣٥ چرکە · 960×540 · 24 fps
