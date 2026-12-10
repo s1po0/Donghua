@@ -1,16 +1,13 @@
 # دۆنخوا — ئەپیزۆد ١
 
-## ڤیدیۆ (پەڕەیەک تەنها بۆ ڤیدیۆ)
-https://8080-ip1yo9hbqxaftiznyd4x6.e2b.app/episode
+## لینکی هەمیشەیی (Dropbox)
+https://www.dropbox.com/scl/fi/ffpxdqpx57hqitprtakdh/episode1.mp4?rlkey=7wll142rrfpcgo90e6ubjfsv9&dl=0
 
-## MP4 ڕاستەوخۆ
-https://8080-ip1yo9hbqxaftiznyd4x6.e2b.app/docs/story/episode1.mp4
+داگرتنی ڕاستەوخۆ (بەبێ پەڕەی Dropbox):
+https://www.dropbox.com/scl/fi/ffpxdqpx57hqitprtakdh/episode1.mp4?rlkey=7wll142rrfpcgo90e6ubjfsv9&raw=1
 
-## گەلەری
-https://8080-ip1yo9hbqxaftiznyd4x6.e2b.app/docs/story/
-
-## یاری (3D)
-https://8080-ip1yo9hbqxaftiznyd4x6.e2b.app/
+## لینکی ساندبۆکس (تەنها کاتێک ساندبۆکسەکە چالاکە)
+https://8080-<sandbox-id>.e2b.app/episode
 
 ---
 فایلی ناوخۆیی: `exports/donghua-episode1.mp4` · ٣.١ MB · ٣٥ چرکە · 960×540 · 24 fps
