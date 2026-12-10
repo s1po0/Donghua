@@ -17,6 +17,7 @@ PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = HERE                      # web/ is the site root
 DOCS = os.path.join(os.path.dirname(HERE), "docs")
+PREVIEW = os.path.join(os.path.dirname(HERE), "preview")
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -30,6 +31,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if clean.startswith("/docs/"):
             rest = urllib.parse.unquote(clean[len("/docs/"):])
             return os.path.join(DOCS, *[p for p in rest.split("/") if p not in ("..", "")])
+        if clean in ("/episode", "/episode/", "/video", "/video/"):
+            # A page that is nothing but the episode, for a clean preview.
+            return os.path.join(PREVIEW, "index.html")
+        if clean.startswith("/preview/"):
+            rest = urllib.parse.unquote(clean[len("/preview/"):])
+            return os.path.join(PREVIEW, *[p for p in rest.split("/") if p not in ("..", "")])
         return super().translate_path(path)
 
     # --- Range support -----------------------------------------------------
