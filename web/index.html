@@ -73,6 +73,13 @@
   }
   #hud.ready { opacity: 1; }
   #hud > * { pointer-events: auto; }
+  #video-link {
+    text-decoration: none; color: var(--gold, #d8b770);
+    border: 1px solid rgba(216,183,112,0.42); border-radius: 8px;
+    padding: 0.42em 0.7em; font-size: 0.86em; white-space: nowrap;
+    letter-spacing: 0.04em; align-self: center;
+  }
+  #video-link:hover { background: rgba(216,183,112,0.14); }
 
   /* Title block (top) */
   .top {
@@ -187,6 +194,8 @@
         <option value="2">2×</option>
       </select>
       <button id="orbit" title="Free orbit camera (C)">کامێرای ئازاد</button>
+      <a id="video-link" href="./docs/story/episode1.mp4" target="_blank"
+         rel="noopener" title="Episode 1 as an MP4">▶ ڤیدیۆی MP4</a>
       <div class="spacer"></div>
       <span class="credit"><span id="fps">— fps</span> · ١–٦ دیمەن · C ئازاد</span>
     </div>
