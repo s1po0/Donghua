@@ -91,11 +91,12 @@ def _raster_tri(out, zbuf, cam, w, h, th, aspect, tri_pts,
     fog = 1.0 - math.exp(-fog_density * float(np.median(tface[take])))
     fog = min(max(fog, 0.0), 1.0) ** 0.75
     if emissive:
-        # Light sources keep their hue: fog only half, no gamma curve (the
-        # colour is already in display space), so fire stays orange instead
-        # of blowing out to white.
+        # Light sources keep their hue and run through a bright tonemap, so a
+        # flame tip goes pale and hot instead of flat orange.
         shade_col = lam + (fog_col - lam) * (fog * 0.5)
-        shade_col = np.clip(shade_col, 0.0, 1.0)
+        shade_col = shade_col / (1.0 + shade_col * 0.65)
+        # then lift, so emitters still look brighter than the lit geometry
+        shade_col = np.clip(shade_col * 1.45, 0.0, 1.0)
     else:
         shade_col = lam + (fog_col - lam) * fog
         shade_col = np.clip(shade_col * exposure, 0.0, 1.0) ** (1 / 2.2)
@@ -375,23 +376,31 @@ def wang_estate(sp, t=0.0, fires=False, assassins=False, ground=150.0,
             sp.box((cx + math.cos(a) * r, gy + 12 * k, cz + math.sin(a) * r),
                    (5 * k, 26 * k, 5 * k), (0.05, 0.06, 0.08))
     if fires:
-        for i in range(14):
-            a = i / 14 * math.tau + 0.4
-            r = (56 + (i % 4) * 30) * k
-            flick = 0.5 + 0.5 * math.sin(t * 9.0 + i * 1.7)
-            rise = (8 + (i % 3) * 7 + 16 * flick) * k
-            fx, fz = cx + math.cos(a) * r, cz + math.sin(a) * r
-            w = (5 + (i % 3) * 2.0) * k
-            # Outer flame, then a hotter core inside it.
-            sp.box((fx, gy + rise + 10 * k, fz), (w * 1.7, 42 * k, w * 1.7),
-                   (0.85, 0.26, 0.05), glow=0.9, emissive=True)
-            sp.box((fx, gy + rise + 6 * k, fz), (w, 26 * k, w),
-                   (1.0, 0.55, 0.12), glow=1.0, emissive=True)
-            sp.box((fx, gy + rise + 2 * k, fz), (w * 0.45, 12 * k, w * 0.45),
-                   (1.0, 0.86, 0.48), glow=1.0, emissive=True)
-            # Warm light pooled on the ground.
-            sp.box((fx, gy + 1.5, fz), (30 * k, 3.0, 30 * k),
-                   (0.42, 0.16, 0.04), glow=0.7, emissive=True)
+        # Fires on the roof ridge and around the courtyard wall: big enough to
+        # read against a dark sky, with the bloom added by `fires_glow`.
+        spots = []
+        for i in range(6):
+            spots.append((cx + (-84 + i * 34) * k, gy + 52 * k,
+                          cz + (18 - i * 7) * k, 1.0))
+        for i in range(4):
+            x = cx + (-1 if i % 2 else 1) * 118 * k
+            z = cz + (-1 if i < 2 else 1) * 118 * k
+            spots.append((x, gy + 12 * k, z, 0.85))
+        for i, (fx, fy, fz, big) in enumerate(spots):
+            flick = 0.5 + 0.5 * math.sin(t * 8.0 + i * 2.1)
+            hgt = (46 + 34 * flick) * k * big
+            w = (9 + 5 * (i % 3)) * k * big
+            # Three tapering segments: wide and dull at the base, narrow and
+            # hot at the tip, each one shorter than the last.
+            sp.box((fx, fy + hgt * 0.22, fz), (w * 1.7, hgt * 0.44, w * 1.7),
+                   (0.80, 0.26, 0.05), glow=0.85, emissive=True,
+                   yaw=t * 30 + i * 31)
+            sp.box((fx, fy + hgt * 0.55, fz), (w, hgt * 0.34, w),
+                   (1.0, 0.50, 0.09), glow=1.0, emissive=True,
+                   yaw=-t * 24 + i * 17)
+            sp.box((fx, fy + hgt * 0.80, fz), (w * 0.5, hgt * 0.26, w * 0.5),
+                   (1.0, 0.86, 0.48), glow=1.0, emissive=True,
+                   yaw=t * 36 + i * 59)
     return sp
 
 
@@ -459,6 +468,28 @@ def rift_pillar(sp, t=0.0, base=262.0):
     return sp
 
 
+def fires_glow(img, cam, w, h, t=0.0, ground=150.0, k=1.15):
+    """Additive bloom over the raid fires."""
+    cx, cz = 430.0, 400.0
+    for i in range(6):
+        fx = cx + (-84 + i * 34) * k
+        fz = cz + (18 - i * 7) * k
+        flick = 0.5 + 0.5 * math.sin(t * 8.0 + i * 2.1)
+        img = add_glow(img, cam, w, h, (fx, ground + 70 * k, fz),
+                       70.0 * k * (0.85 + 0.4 * flick),
+                       (0.62, 0.28, 0.06), 0.65 + 0.30 * flick, falloff=1.9)
+    for i in range(4):
+        x = cx + (-1 if i % 2 else 1) * 118 * k
+        z = cz + (-1 if i < 2 else 1) * 118 * k
+        img = add_glow(img, cam, w, h, (x, ground + 40 * k, z), 55.0 * k,
+                       (0.50, 0.21, 0.05), 0.55, falloff=2.0)
+    # A little heat haze over the burning hall (kept low: a big additive blob
+    # here just washes the whole frame out).
+    img = add_glow(img, cam, w, h, (cx, ground + 90 * k, cz),
+                   300.0 * k, (0.22, 0.09, 0.03), 0.20, falloff=2.8)
+    return img
+
+
 def rift_glow(img, cam, w, h, t=0.0, base=262.0):
     """The additive bloom on the rift: a hot column plus a wide halo."""
     cx, cz = 0.0, -8.0
@@ -481,9 +512,9 @@ def shockwave(sp, t=0.0, ground=262.0):
     """Golden ring expanding from the palace at the climax (t in 0..1)."""
     if t <= 0.0:
         return sp
-    radius = 60 + t * 560
+    radius = 70 + t * 300
     segs = 120
-    fade = max(1.0 - t, 0.0) ** 0.7
+    fade = 0.40 + 0.60 * max(1.0 - t, 0.0) ** 0.8
     for k in range(segs):
         a = k / segs * math.tau
         x = math.cos(a) * radius
