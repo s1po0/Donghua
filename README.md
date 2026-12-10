@@ -8,10 +8,17 @@ with ink-painting ridges, the texture map that decides where grass / rock / moss
 foliage instances, the water, the sky, the sun and the drifting mist.
 **No imported models, no downloaded textures, no asset packs.**
 
-## 🎨 Episode 1 — concept art
+## 🎨 Episode 1 — concept art (AI-generated, **not** screenshots)
 
-Six illustrated stills, one per shot, showing the art direction the 3D build
-aims for:
+> ⚠️ **These images are AI-generated concept art.** They show the art direction
+> for each shot, not what the game renders. The real thing is built from code
+> (three.js in the browser, GDScript in Godot) and looks considerably simpler.
+
+![concept vs render](docs/story/compare-concept-vs-render.png)
+
+*Concept art (left) versus what the code actually renders (right).*
+
+Six illustrated stills, one per shot:
 
 ![concepts](docs/story/concepts.png)
 
