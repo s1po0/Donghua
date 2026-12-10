@@ -23,6 +23,46 @@ def _rot_y(p, pivot, deg):
     return (pivot[0] + x * c + z * s, pivot[1] + y, pivot[2] - x * s + z * c)
 
 
+# ---------------------------------------------------------------------------
+# Procedural surface texture
+# ---------------------------------------------------------------------------
+
+def _h2(i, j):
+    """Cheap deterministic hash -> [0, 1)."""
+    h = (i * 374761393 + j * 668265263) & 0xFFFFFFFF
+    h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF
+    return ((h ^ (h >> 16)) & 0xFFFFFF) / 16777216.0
+
+
+def _vn(x, z, scale):
+    fx, fz = x / scale, z / scale
+    x0, z0 = np.floor(fx), np.floor(fz)
+    tx, tz = fx - x0, fz - z0
+    tx = tx * tx * (3.0 - 2.0 * tx)
+    tz = tz * tz * (3.0 - 2.0 * tz)
+    x0 = x0.astype(np.int64)
+    z0 = z0.astype(np.int64)
+    a = _h2(x0, z0) + (_h2(x0 + 1, z0) - _h2(x0, z0)) * tx
+    b = _h2(x0, z0 + 1) + (_h2(x0 + 1, z0 + 1) - _h2(x0, z0 + 1)) * tx
+    return a + (b - a) * tz
+
+
+def _surface(px, py, pz, n_world, lam):
+    """Triplanar-ish detail in [0.72, 1.18]: grain, plaster mottle, coursing."""
+    ax, ay, az = abs(n_world[0]), abs(n_world[1]), abs(n_world[2])
+    # Pick the two world axes that lie *in* the face, per pixel.
+    u = px * (1 - ax) + pz * ax
+    v = py
+    w = pz * az + px * (1 - az)
+    grain = (_vn(u, v, 1.6) * 0.45 + _vn(u, w, 0.55) * 0.30
+             + _vn(u * 0.5, v * 2.0, 4.5) * 0.25)
+    # Horizontal coursing on vertical faces, like cut stone.
+    course = 0.5 + 0.5 * np.sin(py * 2.2 + _h2(np.int64(0), np.int64(0)))
+    base = 0.80 + 0.36 * grain
+    stone = 0.94 + 0.10 * course
+    k = np.clip(1.0 - ay, 0.0, 1.0)          # vertical faces get coursing
+    return base * (1.0 - k * 0.6) + base * stone * (k * 0.6)
+
 def plane_normal(a, b, c):
     n = np.cross(b - a, c - a)
     ln = np.linalg.norm(n)
@@ -88,6 +128,14 @@ def _raster_tri(out, zbuf, cam, w, h, th, aspect, tri_pts,
     if not take.any():
         return
 
+    # World position of each pixel: the plane hit, per pixel, so the surface
+    # can be textured instead of being one flat colour.
+    tsurf = np.where(np.isfinite(tface), tface, 0.0)
+    ox, oy, oz = cam.pos
+    px = ox + dirs[..., 0] * tsurf
+    py = oy + dirs[..., 1] * tsurf
+    pz = oz + dirs[..., 2] * tsurf
+
     fog = 1.0 - math.exp(-fog_density * float(np.median(tface[take])))
     fog = min(max(fog, 0.0), 1.0) ** 0.75
     if emissive:
@@ -97,12 +145,28 @@ def _raster_tri(out, zbuf, cam, w, h, th, aspect, tri_pts,
         shade_col = shade_col / (1.0 + shade_col * 0.65)
         # then lift, so emitters still look brighter than the lit geometry
         shade_col = np.clip(shade_col * 1.45, 0.0, 1.0)
+        shade_img = np.broadcast_to(np.clip(shade_col, 0.0, 1.0),
+                                    px.shape + (3,)).copy()
     else:
         shade_col = lam + (fog_col - lam) * fog
+        # Triplanar procedural surface: stone grain, plaster, timber, roof tiles.
+        tex = _surface(px, py, pz, n_world, lam)
+        shade_col = shade_col[None, None, :] * tex[..., None]
         shade_col = np.clip(shade_col * exposure, 0.0, 1.0) ** (1 / 2.2)
+        shade_img = np.broadcast_to(np.clip(shade_col, 0.0, 1.0),
+                                    px.shape + (3,)).copy()
+
+    # A hairline darkening at the silhouette edge reads as a drawn ink line:
+    # the thing that makes flat-shaded geometry look illustrated rather than
+    # like untextured boxes.
+    edge_soft = (e0 / max(abs(area), 1e-6), e1 / max(abs(area), 1e-6),
+                 e2 / max(abs(area), 1e-6))
+    rim = np.minimum(np.minimum(edge_soft[0], edge_soft[1]), edge_soft[2])
+    ink = np.clip(rim / 0.035, 0.0, 1.0)[..., None]
+    shade_img = shade_img * (0.55 + 0.45 * ink)
 
     target = out[y0:y1 + 1, x0:x1 + 1]
-    target[take] = shade_col
+    target[take] = shade_img[take]
     sub[take] = tface[take]
 
 
@@ -214,8 +278,12 @@ class SetPass:
                     # Display-space colour, kept saturated.
                     lam = color * (0.72 + 0.28 * glow) + color * glow * 0.22
                 else:
+                    # Key light, then a soft fill from the opposite side so no
+                    # face is ever a flat silhouette, then the sky ambient.
                     ndl = max(float(n_world @ self.sun), 0.0) ** 0.85
-                    lam = color * (ndl * self.sun_col * 1.30 + amb * 0.75 * rough)
+                    ndf = max(float(n_world @ (-self.sun)), 0.0) ** 1.4
+                    lam = (color * (ndl * self.sun_col * 1.35 + amb * 0.62 * rough)
+                           + color * ndf * 0.16)
                     if glow > 0.0:
                         lam = lam + np.array((1.0, 0.80, 0.48)) * glow * 0.45
 

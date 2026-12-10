@@ -259,78 +259,211 @@ def raycast_terrain(field: np.ndarray, cam: Camera, w: int, h: int,
     return hit, hit_t, hit_h
 
 
+def terrain_normal(field, hx, hz, gh, eps_near=3.0, eps_far=40.0):
+    """Normal that keeps the fine relief but does not lose the mountain shape."""
+    hxn = sample_height_vec(field, hx + eps_near, hz)
+    hzn = sample_height_vec(field, hx, hz + eps_near)
+    hxf = sample_height_vec(field, hx + eps_far, hz)
+    hzf = sample_height_vec(field, hx, hz + eps_far)
+    nx = -((hxn - gh) / eps_near) * 0.45 - ((hxf - gh) / eps_far) * 0.55
+    nz = -((hzn - gh) / eps_near) * 0.45 - ((hzf - gh) / eps_far) * 0.55
+    n = np.stack([nx, np.ones_like(nx), nz], axis=2)
+    return n / np.linalg.norm(n, axis=2, keepdims=True)
+
+
+# ---------------------------------------------------------------------------
+# Detail helpers: mottle, ambient occlusion, cheap sun shadow
+# ---------------------------------------------------------------------------
+
+def _hash2(ix, iz):
+    """Deterministic pseudo-random in [0, 1) from integer lattice coords."""
+    h = (ix * 374761393 + iz * 668265263) & 0xFFFFFFFF
+    h = (h ^ (h >> 13)) * 1274126177 & 0xFFFFFFFF
+    return ((h ^ (h >> 16)) & 0xFFFFFF) / float(0xFFFFFF)
+
+
+def _vnoise(x, z, scale):
+    """Vectorised value noise on a lattice of `scale` metres."""
+    fx = x / scale
+    fz = z / scale
+    x0 = np.floor(fx)
+    z0 = np.floor(fz)
+    tx = fx - x0
+    tz = fz - z0
+    tx = tx * tx * (3.0 - 2.0 * tx)
+    tz = tz * tz * (3.0 - 2.0 * tz)
+    x0 = x0.astype(np.int64)
+    z0 = z0.astype(np.int64)
+    v00 = _hash2(x0, z0)
+    v10 = _hash2(x0 + 1, z0)
+    v01 = _hash2(x0, z0 + 1)
+    v11 = _hash2(x0 + 1, z0 + 1)
+    a = v00 + (v10 - v00) * tx
+    b = v01 + (v11 - v01) * tx
+    return a + (b - a) * tz
+
+
+def _mottle(hx, hz):
+    """Three octaves of value noise, in [0, 1]: gravel, grass clumps, strata."""
+    # Rays that never hit the terrain carry inf here; keep the maths finite.
+    hx = np.nan_to_num(hx, nan=0.0, posinf=0.0, neginf=0.0)
+    hz = np.nan_to_num(hz, nan=0.0, posinf=0.0, neginf=0.0)
+    n = (_vnoise(hx, hz, 42.0) * 0.5
+         + _vnoise(hx, hz, 13.0) * 0.3
+         + _vnoise(hx, hz, 4.5) * 0.2)
+    return n
+
+
+def _ao(field, hx, hz, gh):
+    """Cheap curvature occlusion: how much this point sits below its surroundings."""
+    r1, r2 = 18.0, 60.0
+    near = (sample_height_vec(field, hx + r1, hz) + sample_height_vec(field, hx - r1, hz)
+            + sample_height_vec(field, hx, hz + r1) + sample_height_vec(field, hx, hz - r1)) * 0.25
+    far = (sample_height_vec(field, hx + r2, hz) + sample_height_vec(field, hx - r2, hz)
+           + sample_height_vec(field, hx, hz + r2) + sample_height_vec(field, hx, hz - r2)) * 0.25
+    # Positive where the point is in a hollow.
+    d = (near + far) * 0.5 - gh
+    return np.clip(1.0 - d / 26.0, 0.15, 1.35)
+
+
+def _sun_shadow(field, hx, gh, hz, sun_dir):
+    """Marches toward the sun; returns a soft 0..1 visibility factor."""
+    sx, sy, sz = sun_dir
+    if sy <= 0.02:
+        return np.zeros_like(gh)
+    vis = np.ones_like(gh)
+    for k in range(1, 9):
+        dist = 18.0 * k * (1.0 + 0.12 * k)
+        px = hx + sx * dist
+        pz = hz + sz * dist
+        py = gh + sy * dist
+        h = sample_height_vec(field, px, pz)
+        blocked = py < h
+        # Soft: the further above the ground the ray still is, the less it
+        # counts, so penumbrae are not hard-edged.
+        soft = np.clip((h - py) / (10.0 + 6.0 * k), 0.0, 1.0)
+        vis = vis * (1.0 - blocked * soft * 0.55)
+    return np.clip(vis, 0.25, 1.0)
+
+
+def sky_shade(d, sun_dir, sun_col, sky_top, sky_hor):
+    """Sky gradient + sun disc + halo, shared by every pass."""
+    ydir = np.clip(d[..., 1], -1.0, 1.0)
+    sky_mix = np.clip(ydir * 1.6 + 0.15, 0.0, 1.0) ** 0.75
+    img = (np.array(sky_hor)[None, None, :]
+           + (np.array(sky_top) - np.array(sky_hor))[None, None, :] * sky_mix[..., None])
+    cosang = d @ np.array(sun_dir)
+    sun_mask = np.clip(cosang, 0.0, 1.0)
+    img += np.array(sun_col)[None, None, :] * (sun_mask ** 900.0)[..., None] * 6.0
+    img += np.array(sun_col)[None, None, :] * (sun_mask ** 14.0)[..., None] * 0.22
+    return img
+
+
+def _atmosphere(img, d, cam, h, w, fog_col, sun_col, sun_dir):
+    """Stretched cloud bands above the horizon and a mist layer in the valleys."""
+    ydir = d[..., 1]
+    # Cloud layer: project the ray onto a plane a few km up.
+    up = ydir > 0.02
+    if up.any():
+        dist = np.where(up, 2600.0 / np.maximum(ydir, 1e-3), 0.0)
+        cx = cam.pos[0] + d[..., 0] * dist
+        cz = cam.pos[2] + d[..., 2] * dist
+        band = (_vnoise(cx, cz, 620.0) * 0.55 + _vnoise(cx, cz, 240.0) * 0.3
+                + _vnoise(cx, cz, 95.0) * 0.15)
+        # Only the upper part of the sky carries cloud, and only some of it.
+        wgt = np.clip((ydir - 0.02) * 3.2, 0.0, 1.0) ** 1.6
+        cover = np.clip((band - 0.52) * 3.2, 0.0, 1.0) * wgt
+        # Lit from the sun's side: warm rims, cool bodies.
+        lit = 0.55 + 0.45 * np.clip(d @ np.array(sun_dir), 0.0, 1.0)
+        cloud = (np.array((0.92, 0.93, 0.96))[None, None, :]
+                 * lit[..., None]) * 0.9 + np.array(fog_col)[None, None, :] * 0.35
+        img = img + (cloud - img) * (cover[..., None] * 0.62)
+
+    # Low mist hugging the valleys: strongest close to the horizon line.
+    mist = np.clip(1.0 - np.abs(ydir - 0.045) * 5.5, 0.0, 1.0) ** 2.2
+    if mist.any():
+        img = img + (np.array(fog_col)[None, None, :] * 1.1 - img) * (mist[..., None] * 0.35)
+    return img
+
+
 def shade(field, cam, w, h, sun_dir, sun_col, sky_top, sky_hor,
           fog_col, fog_density, exposure=1.0, name="", return_depth=False):
     d = cam.rays(w, h)
     hit, t, gh = raycast_terrain(field, cam, w, h)
 
     # --- Sky ---
-    ydir = np.clip(d[..., 1], -1.0, 1.0)
-    sky_mix = np.clip(ydir * 1.6 + 0.15, 0.0, 1.0) ** 0.75
-    img = (np.array(sky_hor)[None, None, :]
-           + (np.array(sky_top) - np.array(sky_hor))[None, None, :] * sky_mix[..., None])
-
-    # Sun disc + halo
-    cosang = d @ np.array(sun_dir)
-    sun_mask = np.clip(cosang, 0.0, 1.0)
-    img += np.array(sun_col)[None, None, :] * (sun_mask ** 900.0)[..., None] * 6.0
-    img += np.array(sun_col)[None, None, :] * (sun_mask ** 14.0)[..., None] * 0.22
+    img = sky_shade(d, sun_dir, sun_col, sky_top, sky_hor)
 
     # --- Terrain ---
     if hit.any():
         hx = cam.pos[0] + d[..., 0] * t
         hz = cam.pos[2] + d[..., 2] * t
 
-        # Normal from finite differences of the height field.
-        # eps must be at least one texel, otherwise the noise turns into spikes.
-        # A long baseline gives the slope a viewer actually perceives; a
-        # texel-sized one picks up fractal detail and turns everything to rock.
-        eps = 26.0
-        hxp = sample_height_vec(field, hx + eps, hz)
-        hzp = sample_height_vec(field, hx, hz + eps)
-        nx = -(hxp - gh) / eps
-        nz = -(hzp - gh) / eps
-        n = np.stack([nx, np.ones_like(nx), nz], axis=2)
-        n /= np.linalg.norm(n, axis=2, keepdims=True)
-
-        # Tangent of the slope, as an angle in radians (0 = flat, 1.57 = cliff).
+        n = terrain_normal(field, hx, hz, gh)
+        nx = -n[..., 0] / np.maximum(n[..., 1], 1e-4)
+        nz = -n[..., 2] / np.maximum(n[..., 1], 1e-4)
         slope = np.arctan(np.sqrt(nx * nx + nz * nz))
 
+        # --- Soft shadow: march a few steps toward the sun. Cheaper than a
+        #     real shadow map and enough to put the peaks' shadow on the snow.
+        shadow = _sun_shadow(field, hx, gh, hz, sun_dir)
+
         lmb = np.clip((n * np.array(sun_dir)[None, None, :]).sum(axis=2), 0.0, 1.0)
-        lmb = lmb ** 0.8
-        # Sky dome fill: strongest facing up, plus a softer wrap-around term so
-        # faces turned away from the sun are not pitch black.
+        lmb = (lmb ** 0.85) * shadow
         up_dot = np.clip(n[..., 1], 0.0, 1.0)
-        amb = 0.26 + 0.34 * up_dot
+        amb = 0.20 + 0.40 * up_dot
+        # Sky-light tint: blue in the shade, warm where the sun hits.
+        sky_amb = np.array((0.34, 0.44, 0.62))[None, None, :]
 
         colors = np.zeros((h, w, 3))
-        # Vectorised ground colour by band.
+
         def band(mask, col):
             colors[mask] = np.array(col)[None, :]
 
         sea_mask = hit & (gh < SEA - 4)
         beach = hit & (gh >= SEA - 4) & (gh < SEA + 3.5)
-        snow = hit & (gh > SEA + PEAK * 0.88) & (slope < 0.55)
-        mossb = hit & (gh > SEA + PEAK * 0.62) & ~snow
+        snow = hit & (gh > SEA + PEAK * 0.86) & (slope < 0.62)
+        mossb = hit & (gh > SEA + PEAK * 0.58) & ~snow
         grassb = hit & ~sea_mask & ~beach & ~snow & ~mossb
 
-        band(hit, (0.26, 0.40, 0.22))
-        band(beach, (0.72, 0.66, 0.51))
-        band(sea_mask, (0.10, 0.16, 0.15))
-        band(snow, (0.91, 0.94, 0.96))
-        band(mossb, (0.22, 0.33, 0.25))
-        band(grassb, (0.26, 0.40, 0.22))
+        band(hit, (0.24, 0.36, 0.20))
+        band(beach, (0.70, 0.64, 0.49))
+        band(sea_mask, (0.09, 0.15, 0.14))
+        band(snow, (0.92, 0.95, 0.97))
+        band(mossb, (0.20, 0.30, 0.23))
+        band(grassb, (0.24, 0.38, 0.21))
 
-        rockmix = np.clip((slope - 0.95) * 2.6, 0.0, 1.0) * hit
-        colors = colors + (np.array((0.42, 0.40, 0.37))[None, None, :] - colors) * rockmix[..., None]
+        # Rock on the steep faces, with a little noise so it is not flat.
+        rock = np.array((0.40, 0.38, 0.35))
+        rockmix = np.clip((slope - 0.78) * 2.2, 0.0, 1.0) * hit
+        colors = colors + (rock[None, None, :] - colors) * rockmix[..., None]
 
-        lit = colors * (lmb[..., None] * np.array(sun_col)[None, None, :] * 1.35
-                        + amb[..., None] * np.array((0.46, 0.56, 0.68))[None, None, :])
+        # --- Surface texture: a cheap value-noise mottle, three octaves. This
+        #     is what stops the ground reading as flat vertex shading.
+        tex = _mottle(hx, hz)
+        colors = colors * (0.74 + 0.52 * tex[..., None])
 
-        # Water elsewhere: fill below sea with a flat shaded plate.
-        # (Done after fog so the horizon reads correctly.)
+        # Bump: tilt the normal with the mottle gradient so the fine texture
+        # actually catches the light instead of just tinting the albedo.
+        tex_dx = _mottle(hx + 3.0, hz) - tex
+        tex_dz = _mottle(hx, hz + 3.0) - tex
+        bump = 0.55
+        n = n + np.stack([-tex_dx * bump, np.zeros_like(tex), -tex_dz * bump], axis=2)
+        n = n / np.linalg.norm(n, axis=2, keepdims=True)
+        lmb = np.clip((n * np.array(sun_dir)[None, None, :]).sum(axis=2), 0.0, 1.0) ** 0.85
 
-        # Distance fog on the terrain.
+        # --- Snow catches light differently: brighter, slightly blue shade.
+        snow_w = np.clip((gh - (SEA + PEAK * 0.86)) / 30.0, 0.0, 1.0) * snow
+        lit = (colors * (lmb[..., None] * np.array(sun_col)[None, None, :] * 1.05
+                         + amb[..., None] * sky_amb * 0.85)
+               + snow_w[..., None] * 0.06 * np.array((0.75, 0.82, 0.95)))
+
+        # --- Ambient occlusion in the creases: compare the height with a
+        #     blurred neighbourhood; valleys go darker, ridges catch light.
+        occ = _ao(field, hx, hz, gh)
+        lit = lit * (0.58 + 0.46 * occ[..., None])
+
+        # Distance fog on the terrain: thicker in the valleys.
         fog = 1.0 - np.exp(-fog_density * t)
         fog = np.clip(fog, 0.0, 1.0) ** 0.75
         lit = lit + (np.array(fog_col)[None, None, :] - lit) * fog[..., None]
@@ -353,6 +486,9 @@ def shade(field, cam, w, h, sun_dir, sun_col, sky_top, sky_hor,
             fw = 1.0 - np.exp(-fog_density * tt)
             wc = wc + (np.array(fog_col)[None, None, :] - wc) * np.clip(fw, 0.0, 1.0)[..., None]
             img = np.where(valid[..., None], wc, img)
+
+    # --- Clouds and mist, composited after geometry -----------------------
+    img = _atmosphere(img, d, cam, h, w, fog_col, sun_col, sun_dir)
 
     img = img * exposure
     # Saturation boost: keep the ink-and-jade palette from turning to grey.
