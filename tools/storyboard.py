@@ -207,13 +207,13 @@ class Camera:
 
 
 def raycast_terrain(field: np.ndarray, cam: Camera, w: int, h: int,
-                    max_dist: float = 6000.0, steps: int = 700):
+                    max_dist: float = 6000.0, steps: int = 260):
     """March the height field. Returns hit mask, distance, height."""
     d = cam.rays(w, h)
     dx, dy, dz = d[..., 0], d[..., 1], d[..., 2]
 
     t = np.full((h, w), 2.0, dtype=np.float64)
-    step = np.full((h, w), 6.0, dtype=np.float64)
+    step = np.full((h, w), 14.0, dtype=np.float64)
     hit = np.zeros((h, w), dtype=bool)
     hit_t = np.full((h, w), np.inf)
     hit_h = np.zeros((h, w))
@@ -233,7 +233,7 @@ def raycast_terrain(field: np.ndarray, cam: Camera, w: int, h: int,
             hit_h[below] = gh[below]
             hit[below] = True
         # Adaptive step: far away, step harder; also speed up when high above.
-        above_ratio = np.clip((y - gh) / 40.0, 0.35, 14.0)
+        above_ratio = np.clip((y - gh) / 40.0, 0.9, 22.0)
         t = np.where(active, t + step * above_ratio, t)
     return hit, hit_t, hit_h
 
