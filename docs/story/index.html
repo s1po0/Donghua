@@ -46,6 +46,10 @@
   .sub { color: var(--dim); margin-top: 12px; font-size: clamp(13px, 1.8vw, 17px); }
   .sub b { color: var(--gold); font-weight: 400; }
 
+  .video video {
+    width: 100%; display: block; background: #000; aspect-ratio: 16/9;
+  }
+  .video { max-width: 1200px; margin: 0 auto clamp(30px, 5vw, 56px); }
   .compare { max-width: 1200px; margin: 0 auto clamp(30px, 5vw, 56px); }
   .grid {
     max-width: 1200px; margin: 0 auto;
@@ -104,6 +108,16 @@
     <br>شەش دیمەن · <b>نەخشەی چەمکی (AI concept art)</b> — نەک وێنەی یاری
   </div>
 </header>
+
+<figure class="video">
+  <video src="episode1.mp4" controls loop muted playsinline poster="concept-01-transmigration.png"></video>
+  <figcaption>
+    <span class="num">▶ ڤیدیۆ</span>
+    <span class="title">ئەپیزۆد ١ — ٣٥ چرکە · ڕێندەری ڕاستەقینەی کۆد</span>
+    <span class="en">Rendered by tools/render_video.py — procedural terrain plus real geometry for the palace, the vault, the estate and the rift. No footage, no AI video.</span>
+    <span class="time">960×540 · 24 fps · MP4</span>
+  </figcaption>
+</figure>
 
 <figure class="compare">
   <img src="compare-concept-vs-render.png" alt="Concept art versus the actual render">

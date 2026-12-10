@@ -8,6 +8,30 @@ with ink-painting ridges, the texture map that decides where grass / rock / moss
 foliage instances, the water, the sky, the sun and the drifting mist.
 **No imported models, no downloaded textures, no asset packs.**
 
+## 🎬 Episode 1 — video
+
+`docs/story/episode1.mp4` — 35 seconds, 960×540, 24 fps, with a synthesised
+drone soundtrack. Rendered entirely by code, frame by frame, with no GPU, no
+browser and no footage:
+
+* `tools/render_video.py` — the six shots, camera moves, fades, the encode.
+* `tools/storyboard.py` — software ray marcher for the terrain (the same seed
+  and noise field the game uses) with sky, sun, fog and tonemapping.
+* `tools/sets.py` — a small z-buffered box rasteriser, so the palace, the
+  vault, the Wang estate and the rift are real geometry: lit, occluded by the
+  hills, and flyable-past. The vault is a closed interior with lamp pools, the
+  raid has animated flames, the climax has an expanding shockwave ring.
+
+```bash
+python3 tools/render_video.py                         # full episode
+python3 tools/render_video.py --shot 5 --width 640    # one shot, quick draft
+python3 tools/render_video.py --width 960 --fps 24     # what the committed file used
+```
+
+The terrain is carved with level shelves under the palace and the estate
+(`SHELVES` in `render_video.py`) so the buildings sit on flat ground instead of
+half-buried in a ridge.
+
 ## 🎨 Episode 1 — concept art (AI-generated, **not** screenshots)
 
 > ⚠️ **These images are AI-generated concept art.** They show the art direction

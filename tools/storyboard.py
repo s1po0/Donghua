@@ -70,7 +70,8 @@ def _smoothstep(e0: float, e1: float, x: float) -> float:
     return t * t * (3.0 - 2.0 * t)
 
 
-def build_heightfield(size: int, world_half: float = 1536.0) -> np.ndarray:
+def build_heightfield(size: int, world_half: float = 1536.0,
+                      flatten=None, smooth: int = 0) -> np.ndarray:
     """Returns a size x size float array of metres.
 
     `size` is the sampling grid; `world_half` is the island's half-extent in
@@ -104,6 +105,26 @@ def build_heightfield(size: int, world_half: float = 1536.0) -> np.ndarray:
             n = raw_field(nf, wx, wz, half)
             e = min(max((n - lo) / (hi - lo), 0.0), 1.0)
             row[i] = SEA + FLOOR + (SEA + PEAK - (SEA + FLOOR)) * e
+
+    # A light separable blur knocks the needle-sharp spikes off the ridged
+    # noise: mountains keep their shape but read as rock, not as a pincushion.
+    for _ in range(smooth):
+        out = (np.roll(out, 1, 0) + 2.0 * out + np.roll(out, -1, 0)) * 0.25
+        out = (np.roll(out, 1, 1) + 2.0 * out + np.roll(out, -1, 1)) * 0.25
+
+    # Level shelves for the sets. flatten = [(x, z, radius, target|None), ...]
+    if flatten:
+        gx = np.linspace(-half, half, size)
+        X, Z = np.meshgrid(gx, gx)
+        for (fx, fz, radius, target) in flatten:
+            d = np.hypot(X - fx, Z - fz)
+            inner = d <= radius
+            if target is None:
+                target = float(np.median(out[d <= radius * 1.1])) if inner.any() else 0.0
+            w = 1.0 - np.clip((d - radius) / (radius * 0.55), 0.0, 1.0)
+            w = w * w * (3.0 - 2.0 * w)
+            # Keep the rim from folding back on itself: blend toward the shelf.
+            out = out + (target - out) * w
     return out
 
 
@@ -207,13 +228,13 @@ class Camera:
 
 
 def raycast_terrain(field: np.ndarray, cam: Camera, w: int, h: int,
-                    max_dist: float = 6000.0, steps: int = 260):
+                    max_dist: float = 6000.0, steps: int = 180):
     """March the height field. Returns hit mask, distance, height."""
     d = cam.rays(w, h)
     dx, dy, dz = d[..., 0], d[..., 1], d[..., 2]
 
     t = np.full((h, w), 2.0, dtype=np.float64)
-    step = np.full((h, w), 14.0, dtype=np.float64)
+    step = np.full((h, w), 20.0, dtype=np.float64)
     hit = np.zeros((h, w), dtype=bool)
     hit_t = np.full((h, w), np.inf)
     hit_h = np.zeros((h, w))
@@ -233,13 +254,13 @@ def raycast_terrain(field: np.ndarray, cam: Camera, w: int, h: int,
             hit_h[below] = gh[below]
             hit[below] = True
         # Adaptive step: far away, step harder; also speed up when high above.
-        above_ratio = np.clip((y - gh) / 40.0, 0.9, 22.0)
+        above_ratio = np.clip((y - gh) / 40.0, 1.3, 30.0)
         t = np.where(active, t + step * above_ratio, t)
     return hit, hit_t, hit_h
 
 
 def shade(field, cam, w, h, sun_dir, sun_col, sky_top, sky_hor,
-          fog_col, fog_density, exposure=1.0, name=""):
+          fog_col, fog_density, exposure=1.0, name="", return_depth=False):
     d = cam.rays(w, h)
     hit, t, gh = raycast_terrain(field, cam, w, h)
 
@@ -346,7 +367,10 @@ def shade(field, cam, w, h, sun_dir, sun_col, sky_top, sky_hor,
     vy = (yy - h * 0.5) / (h * 0.5)
     vig = 1.0 - 0.35 * (vx * vx + vy * vy) * 0.5
     img = np.clip(img * vig[..., None], 0.0, 1.0)
-    return (img * 255).astype(np.uint8)
+    out = (img * 255).astype(np.uint8)
+    if return_depth:
+        return out, t
+    return out
 
 
 # ---------------------------------------------------------------------------

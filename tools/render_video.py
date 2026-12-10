@@ -35,18 +35,33 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from storyboard import (  # noqa: E402
     Camera, PEAK, SEA, WORLD_HALF, build_heightfield, sample_height_vec, shade,
 )
+import sets  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Shots: duration, camera path, light and weather.
 # Coordinates follow web/story.js and the script's six time blocks.
 # ---------------------------------------------------------------------------
 
+# Where the sets stand. Both sit on levelled shelves carved into the height
+# field (see build_heightfield(flatten=...)), so the buildings can never end up
+# buried inside a ridge.
+FPS_DEFAULT = 24
+PALACE = (0.0, 0.0)            # world x, z
+PALACE_Y = 262.0               # shelf height, metres
+ESTATE = (430.0, 400.0)
+ESTATE_Y = 150.0
+
+SHELVES = [
+    (PALACE[0], PALACE[1], 260.0, PALACE_Y),
+    (ESTATE[0], ESTATE[1], 300.0, ESTATE_Y),
+]
+
 SHOTS = [
     dict(
         name="01-transmigration",
         title="Transmigration",
         duration=6.0,
-        cam0=(1500, 900, 1700), cam1=(760, 620, 900),
+        cam0=(1250, 780, 1450), cam1=(620, 560, 760),
         look0=(0, 520, -180), look1=(0, 600, -260),
         sun=(26, 300), sun_col=(1.0, 0.55, 0.72),
         top=(0.03, 0.04, 0.10), hor=(0.26, 0.20, 0.34),
@@ -57,8 +72,8 @@ SHOTS = [
         name="02-rebirth",
         title="Rebirth in the Lin Clan Palace",
         duration=6.0,
-        cam0=(1180, 780, 1320), cam1=(520, 460, 620),
-        look0=(0, 150, 0), look1=(0, 230, 0),
+        cam0=(640, 430, 730), cam1=(300, 340, 350),
+        look0=(0, PALACE_Y + 10, 0), look1=(0, PALACE_Y + 40, 0),
         sun=(34, 100), sun_col=(1.0, 0.86, 0.66),
         top=(0.09, 0.16, 0.30), hor=(0.62, 0.72, 0.84),
         fog=(0.72, 0.78, 0.86), fd=0.00006, exp=0.95,
@@ -68,9 +83,9 @@ SHOTS = [
         name="03-vault",
         title="Clan Wealth and Hidden Secrets",
         duration=5.0,
-        cam0=(-9.5, 7.2, 9.5), cam1=(-5.6, 4.6, 5.8),
-        look0=(0, 3.0, 0), look1=(0.8, 3.6, 0),
-        sun=(70, 40), sun_col=(0.55, 0.75, 1.0),
+        cam0=(-4.4, 3.2, 11.5), cam1=(-1.2, 2.4, 6.0),
+        look0=(0.2, 2.0, -1.0), look1=(0.4, 2.3, 0.5),
+        sun=(62, 40), sun_col=(1.0, 0.78, 0.45),
         top=(0.02, 0.03, 0.05), hor=(0.05, 0.08, 0.10),
         fog=(0.04, 0.06, 0.08), fd=0.02, exp=1.15,
         fov0=62, fov1=46,
@@ -79,8 +94,8 @@ SHOTS = [
         name="04-plot",
         title="The Enemies' Plot",
         duration=5.0,
-        cam0=(1450, 820, -1350), cam1=(760, 470, -700),
-        look0=(0, 130, 0), look1=(0, 120, 0),
+        cam0=(880, 400, 1080), cam1=(560, 300, 700),
+        look0=(430, ESTATE_Y + 30, 400), look1=(430, ESTATE_Y + 25, 400),
         sun=(12, 260), sun_col=(0.55, 0.62, 1.0),
         top=(0.02, 0.03, 0.07), hor=(0.16, 0.14, 0.19),
         fog=(0.10, 0.11, 0.16), fd=0.00006, exp=1.05,
@@ -90,8 +105,8 @@ SHOTS = [
         name="05-raid",
         title="Night of the Raid and Fire",
         duration=6.0,
-        cam0=(1500, 760, -1420), cam1=(700, 430, -640),
-        look0=(120, 120, 60), look1=(60, 130, 40),
+        cam0=(900, 380, 1100), cam1=(540, 290, 700),
+        look0=(430, ESTATE_Y + 40, 400), look1=(430, ESTATE_Y + 35, 400),
         sun=(4, 250), sun_col=(1.0, 0.42, 0.14),
         top=(0.015, 0.02, 0.045), hor=(0.38, 0.13, 0.06),
         fog=(0.28, 0.11, 0.07), fd=0.00008, exp=1.1,
@@ -101,8 +116,8 @@ SHOTS = [
         name="06-awakening",
         title="Awakening of True Power",
         duration=7.0,
-        cam0=(560, 470, 700), cam1=(150, 300, 260),
-        look0=(0, 250, 20), look1=(0, 300, 10),
+        cam0=(980, 600, 1180), cam1=(430, 460, 520),
+        look0=(0, PALACE_Y + 210, 0), look1=(0, PALACE_Y + 250, 0),
         sun=(6, 265), sun_col=(1.0, 0.62, 0.24),
         top=(0.02, 0.03, 0.06), hor=(0.44, 0.15, 0.07),
         fog=(0.34, 0.13, 0.08), fd=0.00009, exp=1.15,
@@ -110,7 +125,7 @@ SHOTS = [
     ),
 ]
 
-FPS_DEFAULT = 24
+
 FADE = 0.5          # seconds of black between shots
 
 
@@ -133,13 +148,45 @@ def render_frame(shot: dict, t: float, field: np.ndarray, w: int, h: int) -> np.
     er, ar = math.radians(elev), math.radians(azim)
     sun_dir = (math.cos(ar) * math.cos(er), math.sin(er), math.sin(ar) * math.cos(er))
 
+    name = shot["name"]
     cam = Camera(cam_pos, look, fov_deg=fov, aspect=w / h)
-    img = shade(field, cam, w, h, sun_dir, shot["sun_col"],
-                shot["top"], shot["hor"], shot["fog"], shot["fd"],
-                exposure=shot["exp"], name=shot["name"])
 
-    if shot["name"] == "06-awakening":
-        _draw_awakening(img, cam, w, h, t)
+    if name == "03-vault":
+        # An interior: no terrain, no sky. Its own room, lit by lamps.
+        img, depth = sets.vault_interior(cam, w, h, t * shot["duration"])
+        sp = sets.SetPass(cam, w, h, sun_dir, shot["sun_col"],
+                          (0.05, 0.04, 0.04), 0.006, exposure=1.25,
+                          cull=False, ambient=(0.34, 0.40, 0.52))
+        sets.vault(sp, t)
+        return sp.render(img, depth)
+
+    img, depth = shade(field, cam, w, h, sun_dir, shot["sun_col"],
+                       shot["top"], shot["hor"], shot["fog"], shot["fd"],
+                       exposure=shot["exp"], name=name, return_depth=True)
+
+    sp = sets.SetPass(cam, w, h, sun_dir, shot["sun_col"],
+                      shot["fog"], shot["fd"], exposure=shot["exp"])
+    if name == "01-transmigration":
+        sets.rift_pillar(sp, t, base=PALACE_Y)
+    elif name == "02-rebirth":
+        sets.lin_palace(sp, ground=PALACE_Y)
+    elif name == "04-plot":
+        sets.wang_estate(sp, t, assassins=True, ground=ESTATE_Y, lit=True)
+    elif name == "05-raid":
+        sets.wang_estate(sp, t, fires=True, ground=ESTATE_Y)
+    elif name == "06-awakening":
+        sets.lin_palace(sp, ground=PALACE_Y)
+        sets.shockwave(sp, max(0.0, (t - 0.32) / 0.55), ground=PALACE_Y)
+    img = sp.render(img, depth)
+    if name == "01-transmigration":
+        img = sets.rift_glow(img, cam, w, h, t, base=PALACE_Y)
+    elif name == "06-awakening":
+        grow = max(0.0, (t - 0.32) / 0.55)
+        if grow > 0.0:
+            img = sets.add_glow(img, cam, w, h,
+                                (0, PALACE_Y + 220, 0), 460.0 * grow + 90.0,
+                                (0.36, 0.26, 0.10), 0.55 * (1 - grow) + 0.18,
+                                falloff=2.4)
     return img
 
 
@@ -245,8 +292,8 @@ def build_audio(total_seconds: float, shot_spans, sample_rate: int = 22050) -> s
 _STATE = {}
 
 
-def _worker_init(field_n: int, w: int, h: int, fps: int) -> None:
-    _STATE["field"] = build_heightfield(field_n)
+def _worker_init(field_n: int, w: int, h: int, fps: int, smooth: int = 2) -> None:
+    _STATE["field"] = build_heightfield(field_n, flatten=SHELVES, smooth=smooth)
     _STATE["w"] = w
     _STATE["h"] = h
     _STATE["fps"] = fps
@@ -291,6 +338,8 @@ def main() -> None:
     ap.add_argument("--shot", type=int, default=0)
     ap.add_argument("--no-audio", action="store_true")
     ap.add_argument("--crf", type=int, default=23)
+    ap.add_argument("--smooth", type=int, default=2,
+                    help="blur passes on the height field (0 = raw ridged noise)")
     args = ap.parse_args()
 
     w = args.width - (args.width % 2)
@@ -329,12 +378,12 @@ def main() -> None:
         import concurrent.futures as cf
         with cf.ProcessPoolExecutor(
             max_workers=workers, initializer=_worker_init,
-            initargs=(args.field, w, h, args.fps),
+            initargs=(args.field, w, h, args.fps, args.smooth),
         ) as pool:
             done = _collect(pool.map(_render_task, tasks, chunksize=2),
                             total_frames, frames_dir)
     else:
-        _worker_init(args.field, w, h, args.fps)
+        _worker_init(args.field, w, h, args.fps, args.smooth)
         done = _collect(map(_render_task, tasks), total_frames, frames_dir)
     print(flush=True)
 
